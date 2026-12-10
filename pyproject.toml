@@ -1,0 +1,132 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "layline-django-observability"
+dynamic = ["version"]
+description = "Prometheus metrics and Sentry-compatible error capture for Django, configured from one settings block."
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+keywords = ["django", "prometheus", "metrics", "sentry", "observability", "monitoring"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Framework :: Django",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.0",
+    "Framework :: Django :: 6.1",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX",
+    # Refuses an accidental upload to PyPI. Removed when the package is published.
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: System :: Monitoring",
+    "Typing :: Typed",
+]
+dependencies = [
+    "django>=5.2,<7",
+    "prometheus-client>=0.26",
+]
+
+[project.optional-dependencies]
+errors = ["sentry-sdk>=3.0.2,<4"]
+
+[project.urls]
+Homepage = "https://github.com/layline-dev/django-observability"
+Source = "https://github.com/layline-dev/django-observability"
+Changelog = "https://github.com/layline-dev/django-observability/blob/main/CHANGELOG.md"
+Issues = "https://github.com/layline-dev/django-observability/issues"
+
+[dependency-groups]
+# `uv sync` installs this group by default.
+dev = [
+    "celery>=5.4",
+    "daphne>=4.2",
+    "django-stubs>=6.1.2",
+    "gunicorn>=23.0",
+    "mypy>=2.4.1",
+    "pre-commit>=4.0",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "pytest-django>=4.9",
+    "ruff>=0.14",
+    "sentry-sdk>=3.0.2,<4",
+    "uvicorn>=0.30",
+    "uvicorn-worker>=0.2",
+]
+
+[tool.hatch.version]
+path = "src/layline_observability/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/layline_observability"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src",
+    "tests",
+    "benchmarks",
+    "scripts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = ["src", "."]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "DJ", "S", "T20", "TID252", "PLC0415"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, plant fake secrets, and start local server processes.
+"tests/**" = ["S101", "S105", "S106", "S603"]
+# The smoke test is a script: it asserts, and prints its result.
+"scripts/**" = ["S101", "T201"]
+# The benchmark is a script that prints its results.
+"benchmarks/**" = ["T201"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.project.settings"
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+markers = [
+    "process: starts real server processes on loopback",
+]
+
+[tool.coverage.run]
+source = ["layline_observability"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = true
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/layline_observability"]
+mypy_path = "."
+plugins = ["mypy_django_plugin.main"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+[tool.django-stubs]
+django_settings_module = "tests.project.settings"

@@ -1,0 +1,160 @@
+name: CI
+
+# Runs on pull requests to main, against the PR merged into main. main
+# changes only through those merges, and the release workflow tests the tag
+# again before publishing. workflow_dispatch runs it on any branch by hand.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+
+  test:
+    name: py${{ matrix.python }} / dj${{ matrix.django }}
+    needs: lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+        django: ["5.2", "6.0", "6.1"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --frozen
+      - run: uv pip install "django~=${{ matrix.django }}.0"
+      - run: uv run --no-sync python -m django --version
+      - run: uv run --no-sync pytest -m "not process"
+
+  process:
+    # Real Gunicorn, Daphne and Celery processes. Each supported Gunicorn
+    # series runs once, on the oldest or the newest Python and Django pair.
+    name: processes / py${{ matrix.python }} / dj${{ matrix.django }} / gunicorn ${{ matrix.gunicorn }}
+    needs: lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.12", django: "5.2", gunicorn: "23.0" }
+          - { python: "3.12", django: "5.2", gunicorn: "25.1" }
+          - { python: "3.14", django: "6.1", gunicorn: "27.0" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --frozen
+      - run: >-
+          uv pip install
+          "django~=${{ matrix.django }}.0"
+          "gunicorn~=${{ matrix.gunicorn }}.0"
+      - run: uv run --no-sync python -m gunicorn --version
+      - run: uv run --no-sync pytest -m process
+
+  lowest-bounds:
+    # The oldest versions the metadata allows, so the declared minimums are
+    # tested and not just claimed.
+    name: lowest allowed versions
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.12"
+      - run: uv venv
+      - run: uv pip install --resolution lowest-direct --group dev --editable ".[errors]"
+      - run: uv pip list
+      - run: uv run --no-sync pytest
+
+  coverage:
+    # One fixed environment, so the floor in pyproject.toml means one thing.
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - run: uv run pytest --cov --cov-report=term
+
+  wheel:
+    # Builds the wheel, installs it alone, and runs the smoke test from
+    # outside the checkout, so a wheel that lacks a module cannot pass.
+    name: wheel installs and works
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.12"
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - name: Smoke test without the errors extra
+        working-directory: ${{ runner.temp }}
+        run: |
+          uv venv plain
+          uv pip install --python plain/bin/python "$GITHUB_WORKSPACE"/dist/*.whl
+          plain/bin/python "$GITHUB_WORKSPACE/scripts/smoke_test.py"
+      - name: Smoke test with the errors extra
+        working-directory: ${{ runner.temp }}
+        run: |
+          wheel=$(ls "$GITHUB_WORKSPACE"/dist/*.whl)
+          uv venv extra
+          uv pip install --python extra/bin/python "layline-django-observability[errors] @ file://$wheel"
+          extra/bin/python "$GITHUB_WORKSPACE/scripts/smoke_test.py"
+
+  django-main:
+    # Early warning for the next Django release. Allowed to fail, and not a
+    # required check.
+    name: py3.14 / django main
+    needs: lint
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.14"
+      - run: uv sync --frozen
+      - run: uv pip install "django @ https://github.com/django/django/archive/main.tar.gz"
+      - run: uv run --no-sync python -m django --version
+      - run: uv run --no-sync pytest -m "not process"
