@@ -6,9 +6,10 @@ from one settings block.
 - **Metrics.** One middleware counts and times every request. A queue reader
   you write reports queue depth and age. A build-info gauge says which release
   is running. They are served on a separate port, never through a Django URL.
-- **Errors.** With the `errors` extra, unhandled errors go to any
-  Sentry-compatible server through an unmodified `sentry-sdk`, after secrets
-  are removed from them.
+- **Errors.** If you install the `errors` extra and configure a DSN, error
+  events can include request data, stack locals and breadcrumbs. Known secret
+  keys, values and patterns are redacted before sending, but a secret in
+  free text can still reach your error server. See [Redaction](#redaction).
 - **One identity.** Service name, environment and release are declared once
   and used for both.
 
@@ -41,10 +42,21 @@ lowest versions the metadata allows. Linux only: multi-worker metrics rely on
 
 ## Install
 
-```console
-pip install layline-django-observability            # metrics only
-pip install "layline-django-observability[errors]"  # metrics and error capture
+Install the wheel from [GitHub Releases](https://github.com/layline-dev/django-observability/releases),
+not PyPI. Once `v0.1.0` is published, download `SHA256SUMS` from that release
+and copy the 64-character digest for `layline_django_observability-0.1.0-py3-none-any.whl`
+(not the source archive). Replace `WHEEL_SHA256` in the line below with that
+digest and add the line to your app's requirements file:
+
+```text
+layline-django-observability @ https://github.com/layline-dev/django-observability/releases/download/v0.1.0/layline_django_observability-0.1.0-py3-none-any.whl#sha256=WHEEL_SHA256
 ```
+
+For error capture, change the name before ` @ ` to
+`layline-django-observability[errors]`; the wheel URL and checksum stay the
+same. Install with `python -m pip install -r requirements.txt`. Keep the
+version and digest together in source control so pip checks the same wheel
+on every build.
 
 ## Settings
 
